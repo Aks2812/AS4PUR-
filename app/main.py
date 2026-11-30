@@ -26,6 +26,8 @@ from .operations.data_export import router as data_export_router
 from .operations.device_posture import router as device_posture_router
 from .operations.local_group_import import router as local_group_import_router
 from .operations.private_app_import import router as private_app_import_router
+from .operations.reporting import router as reporting_router
+from .operations.reporting.service import start_background as start_reporting, stop_background as stop_reporting
 from .operations.rtp_creation import router as rtp_creation_router
 from .operations.user_lookup import router as user_lookup_router
 from .templating import templates
@@ -38,7 +40,9 @@ _APP_DIR = Path(__file__).resolve().parent
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    start_reporting()      # daily NPA collection for Reporting, only when AS4PUR_REPORT_KEY is valid
     yield
+    stop_reporting()
 
 
 def create_app() -> FastAPI:
@@ -63,6 +67,7 @@ def create_app() -> FastAPI:
     app.include_router(local_group_import_router)
     app.include_router(device_posture_router)
     app.include_router(data_export_router)
+    app.include_router(reporting_router)
     app.include_router(user_lookup_router)
 
     @app.exception_handler(NotAuthenticated)

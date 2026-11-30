@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Reporting settings — {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/css/reporting.css">{% endblock %}
+{% block content %}
+<div class="rpt">
+{% include "operations/reporting/_msg.html" %}
+<p class="small"><a href="{{ base }}">&larr; Reporting</a></p>
+<h1>Stored connection for the report</h1>
+{% if saved %}<div class="flash ok" role="status">Connection saved. The daily collection will use it.</div>{% endif %}
+
+{% if problem %}
+<div class="flash error">AS4PUR_REPORT_KEY is missing or invalid on the server, so a token cannot be stored. See the Reporting page for the setup steps.</div>
+{% else %}
+<div class="card">
+  <p class="small muted">Unlike the lookup tools, this token is <strong>stored</strong> on the server, encrypted with the server's report key, so the daily collection can run unattended. Use a read-only API token. Saving a new token replaces the old one.</p>
+  {% if s.token_enc %}
+  <dl class="kv">
+    <dt>Current</dt><dd class="mono">{{ s.tenant }}.goskope.com</dd>
+    <dt>Saved</dt><dd>by {{ s.set_by }} on {{ fmt(s.set_at) }} (fingerprint {{ s.token_fp }})</dd>
+  </dl>
+  {% endif %}
+  {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="{{ base }}/settings" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="tenant">Tenant</label>
+      <div class="input-row">
+        <input id="tenant" name="tenant" type="text" value="{{ s.tenant or '' }}" required maxlength="80" placeholder="example-tenant" autocapitalize="off" spellcheck="false">
+        <span class="suffix">.goskope.com</span>
+      </div>
+    </div>
+    <div class="field">
+      <label for="api_token">API token</label>
+      <div class="input-row">
+        <input id="api_token" name="token" type="password" required maxlength="600" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="hint">Needs read access to: NPA policy, private apps, device classification, devices, client status events, network events, users.</div>
+    </div>
+    <button class="btn block" type="submit">Check and save</button>
+  </form>
+</div>
+
+{% if checks %}
+<div class="card">
+  <h2 class="flush-top">Permission check</h2>
+  <ul class="checklist">
+    {% for c in checks %}
+    <li><div class="row"><span class="name">{{ c.label }}</span>{% if c.ok %}<span class="pill ok">OK</span>{% else %}<span class="pill err">{{ c.detail }}</span>{% endif %}</div></li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{% if s.token_enc %}
+<div class="card">
+  <form method="post" action="{{ base }}/settings/clear">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn ghost small" type="submit">Remove stored token</button>
+    <span class="small muted">Stops the daily collection until a new token is saved.</span>
+  </form>
+</div>
+{% endif %}
+{% endif %}
+</div>
+{% endblock %}

@@ -2,7 +2,7 @@
 
 AS4PUR (Automation System for Private App Definition, User Provision, and RTP Creation) is an internal web application for engineers who administer Netskope tenants. It turns administration tasks that are otherwise done with scripts or by hand in the Netskope console - bulk-creating private apps and access policies, provisioning users, checking device posture, looking up users, exporting tenant data - into guided steps in a browser: you review what will change before anything is written, and every run is recorded in an audit history. It is a FastAPI application with server-rendered Jinja2 pages and a SQLite database.
 
-It is built for a private network (LAN, VPN or zero-trust access) behind a TLS-terminating reverse proxy. **Do not expose it to the internet.** API tokens are typed in by the operator for each run and are never stored. Tenant names are typed in for each run too and are not kept as settings or defaults, but the name is recorded in the audit history and job records of each run.
+It is built for a private network (LAN, VPN or zero-trust access) behind a TLS-terminating reverse proxy. **Do not expose it to the internet.** API tokens are typed in by the operator for each run and are never stored. Tenant names are typed in for each run too and are not kept as settings or defaults, but the name is recorded in the audit history and job records of each run. The one exception is the Monthly Report (below): it keeps a single tenant name and read-only token, the token encrypted, so its daily collection can run unattended.
 
 ## Demo video (4 min)
 
@@ -12,7 +12,7 @@ It is built for a private network (LAN, VPN or zero-trust access) behind a TLS-t
 
 ## What it does
 
-Six operations, each started from the dashboard:
+Seven operations, each started from the dashboard:
 
 - **Private app definition (Private App Import)** - upload an Excel list of apps, choose the publishers, review a dry run that skips apps whose name or destination and port already exist, then create the rest in paced batches and check afterwards that they exist in the tenant.
 - **RTP creation** - resolve a list of users from an HR or directory export to their real Netskope email addresses, then create a Private Access policy rule for them (always created disabled, then re-read to confirm the stored users); users can also be added to an existing rule.
@@ -20,6 +20,7 @@ Six operations, each started from the dashboard:
 - **Device Posture Validation** - read-only: look up a user's devices and their posture status together with the tenant's device classification rules, or upload a device's `nsdebug.log` to see which posture checks it reports (optionally cross-referenced with the tenant's live classification rule).
 - **User Lookup** - read-only: look up a user by email, UPN or hostname and see their user-management record, their devices, and which Private Access (NPA) policy rules apply to each device.
 - **Data Export** - read-only, three exports to CSV: private apps (including protocols and ports); users and groups; and **users per NPA policy** - pick one or more Private Access policies and get one file listing who each applies to (its direct users, the members of its groups looked up by name and expanded, and its organizational units), with any group that cannot be resolved shown as an `UNRESOLVED` row. The last one runs in the background with a progress bar, and needs a token that can read NPA policies, SCIM groups **and** users (users are only read when a chosen policy uses a group).
+- **Monthly Report** - read-only: builds a monthly ZTNA report for one tenant as a Word file. A daily job saves each day's NPA policy hits, sessions, users and device activity (Netskope keeps NPA events for only 30 days); for a month it then reads the NPA rules, device classifications, private apps and devices, flags rules and ports that break the configured rules, and lists inactive devices. Operators add screenshots, the month's change requests and recommendations, preview the report and download the `.docx`. See "Monthly Report" below.
 
 Around the operations: a real login (accounts are created by an administrator, there is no self-registration), an audit history of every run with a CSV export, administrator pages for invites and user management, and a built-in Help page.
 
@@ -219,7 +220,7 @@ cp .env.example .env
 
 ## Configuration
 
-Settings are read from `.env` (copy `.env.example`) or from real environment variables, all with the `AS4PUR_` prefix. `.env` is read once at startup, so a change needs a restart. **None of these settings is a secret.** The app has no signing key, no pepper and no seeded account: session, CSRF and invite tokens are generated at runtime and stored server-side (hashed). Keep `.env` out of git anyway (it is ignored) and readable only by the service user.
+Settings are read from `.env` (copy `.env.example`) or from real environment variables, all with the `AS4PUR_` prefix. `.env` is read once at startup, so a change needs a restart. **None of these settings is a secret, except `AS4PUR_REPORT_KEY`** (only needed for the Monthly Report). The app has no signing key, no pepper and no seeded account: session, CSRF and invite tokens are generated at runtime and stored server-side (hashed). Keep `.env` out of git anyway (it is ignored) and readable only by the service user.
 
 | Variable | Meaning | Default | Required / secret |
 |---|---|---|---|
@@ -235,6 +236,14 @@ Settings are read from `.env` (copy `.env.example`) or from real environment var
 | `AS4PUR_INVITE_ALLOWED_DOMAINS` | Email domains an admin may invite from `/admin`: comma-separated, case-insensitive, for example `example.com,example.org`. **Empty or missing refuses every invite** (the admin page says so) until it is set. | empty | **required to invite anyone**, not secret |
 | `AS4PUR_ENABLE_API_DOCS` | Set to `1` to serve FastAPI's interactive docs (`/docs`, `/redoc`) and `/openapi.json`. Off by default: those routes do not exist (404), because they list every route of the app and need no login. Development only. | `0` | optional, not secret |
 | `AS4PUR_APP_NAME` | Application title. Not listed in `.env.example`. | `AS4PUR` | optional, not secret |
+| `AS4PUR_REPORT_KEY` | Encryption key (Fernet) for the Monthly Report's stored token. Generate with `python scripts/gen_report_key.py`. Empty: the Monthly Report page shows the setup steps and stores nothing. | empty | **secret** (only for the Monthly Report) |
+| `AS4PUR_REPORT_DB_PATH` | The Monthly Report's own SQLite file (stored token, daily NPA data, report data, inputs, change log). | `./data/reports.db` | optional, not secret |
+| `AS4PUR_REPORT_DATA_DIR` | Screenshots and generated `.docx` files of the Monthly Report. | `./data/reports` | optional, not secret |
+| `AS4PUR_REPORT_SCHEDULER` | Run the daily NPA collection thread. | `true` | optional, not secret |
+| `AS4PUR_REPORT_UTC_OFFSET_H` | Time zone of report days and printed times, as a UTC offset in hours (7 = WIB). | `7` | optional, not secret |
+| `AS4PUR_REPORT_TEMPLATE_PATH` | The Monthly Report's Word template (customer material, not in this repository; see "Monthly Report"). Missing: preview works, Generate Word is refused. | `./data/report_template.docx` | optional, not secret |
+| `AS4PUR_REPORT_PROFILE_PATH` | The Monthly Report's profile (JSON: customer name, section 3.1 policies, development subnets). Missing: no 3.1 policies, no development subnets. | `./data/report_profile.json` | optional, not secret |
+| `AS4PUR_REPORT_UPLOAD_MAX_MB` | Size limit for report screenshots (1-20). | `5` | optional, not secret |
 
 Relative paths resolve against the directory the process is started from.
 
@@ -303,6 +312,8 @@ The app has no health or liveness endpoint (`/health` and `/healthz` return 404)
 | Uploads in progress | `AS4PUR_UPLOAD_TEMP_DIR` | Temporary; deleted after each run. |
 | Netskope tokens, Data Export files | Process memory only | Lost on restart, logout or expiry. Never on disk. |
 | Tenant names | Typed for each run and held in memory while a wizard is open; also recorded in the SQLite audit history and job records (`jobs.tenant`, `audit_log.tenant`) | Never a setting or a default. The name is the only tenant detail kept as such; the results of a run (per-item outcomes) are kept in its job record. |
+| Monthly Report: stored token (encrypted), daily NPA data, report data | SQLite file (`AS4PUR_REPORT_DB_PATH`) | Must persist and be backed up: days older than 30 days cannot be read from Netskope again. The token is unreadable without `AS4PUR_REPORT_KEY`. |
+| Monthly Report: screenshots, generated `.docx` | `AS4PUR_REPORT_DATA_DIR` | Back up with the report database. Contains real usernames and hostnames. |
 | Browser | Cookies only (`as4pur_session`, login/registration CSRF cookies, a language preference cookie) | No local storage. |
 
 Both default paths are under `./data/`, inside the checkout but ignored by git. For a server, either keep `data/` on a persistent disk or set the two paths to a persistent location outside the code tree. Whatever you choose, the service must be able to write there (see `ReadWritePaths` in the systemd unit).
@@ -420,13 +431,51 @@ sudo -u as4pur sqlite3 /opt/as4pur/data/as4pur.db ".backup '/path/to/backup/as4p
 
 A backup contains user accounts (password hashes), the audit log and job history. Protect it like a credential store. It contains no Netskope tokens.
 
+Back up the Monthly Report's `reports.db` the same way (`.backup`), together with the `reports/` folder. That backup holds the encrypted tenant token and real usernames and hostnames; keep `AS4PUR_REPORT_KEY` in a separate place from it.
+
 ## Security notes
 
 - **Network:** private network only, reached through VPN or zero-trust access, TLS always. The app still requires a real login and sends strict security headers (CSP without inline scripts, HSTS, frame denial) on every response. HSTS is sent unconditionally, so use the app over HTTPS only.
 - **Accounts:** argon2 password hashes, server-side sessions with an idle timeout, CSRF protection on every form, login rate limiting (in the app and in the provided nginx file). There is no self-registration and no default account.
-- **Secrets:** the app needs none. `.env` holds settings only; it is git-ignored and should be `chmod 600`. Never commit it.
+- **Secrets:** the app needs none, except `AS4PUR_REPORT_KEY` when the Monthly Report is used. `.env` is git-ignored and should be `chmod 600`. Never commit it.
 - **Netskope tokens:** entered per operation, kept only in process memory, dropped at logout or expiry, and never written to the database, logs or audit records. Data Export files are built in memory and are not written to disk.
+- **Monthly Report token (the one exception):** one read-only token for one tenant, saved by an admin, checked against the tenant first, stored encrypted (Fernet, key from `AS4PUR_REPORT_KEY`), never shown again and never logged; the audit log records only a short fingerprint. Only admins can replace or remove it.
 - **Uploads:** type and size limits are enforced before parsing; temporary files are deleted after processing.
+
+## Monthly Report
+
+`/operations/reporting`. Unlike the other operations it uses a stored connection, so it needs a one-time setup:
+
+1. Generate a key and put it in `.env` as `AS4PUR_REPORT_KEY=...`; keep a copy outside the server. Without the key the stored token cannot be read (a new key means saving the token again).
+
+   ```
+   # [verified]
+   .venv/bin/python scripts/gen_report_key.py
+   ```
+
+2. Restart AS4PUR. Docker: `./deploy.sh`; systemd: `sudo systemctl restart as4pur`.
+3. As an admin, open **Monthly Report > Settings**, enter the tenant and a **read-only** API token. The token is checked against the tenant (NPA policy, private apps, device classification, client status, client status events, network events, users) and stored encrypted only if at least one check passes.
+
+From then on the daily job runs inside the AS4PUR process every 15 minutes and saves each complete day it has not saved yet (up to 28 days back). After a month ends, open the month, press **Collect data** (about a minute), add screenshots, changes and recommendations, then **Preview** and **Generate Word**. Collect again at any time; screenshots, changes and edited recommendations are kept.
+
+The report data stays on the server; nothing is written to the tenant.
+
+### Customer material (not in this repository)
+
+The code is generic. What belongs to one customer is kept in two files on the server, next to the other state (`./data/` by default, ignored by git; in Docker, the `as4pur-data` volume):
+
+- **Word template** (`AS4PUR_REPORT_TEMPLATE_PATH`): a [docxtpl](https://docxtpl.readthedocs.io/) `.docx` with the report's cover, headings and tables. It is filled with the context built in `app/operations/reporting/docgen.py` (`build_context()`), for example `{{ period }}`, the loops over `rules_strict`, `rules_other`, `usage_rows` and `changes`, and the images `logo_customer`, `logo_provider` and `cap_*` (one per screenshot slot in `SLOTS`). Without it the preview works and **Generate Word** is refused.
+- **Profile** (`AS4PUR_REPORT_PROFILE_PATH`, optional): JSON with `customer_name`, `strict_policies` (section 3.1: policies that must allow COD and BYOD; every other NPA policy is checked as COD only), `dev_subnets` (database ports are allowed only towards these), `reaccess_hint` and `file_prefix`. The format is described at the top of `app/operations/reporting/profile.py`.
+
+Copy both in once and restart. Docker:
+
+```
+docker cp report_template.docx as4pur-app:/app/data/report_template.docx
+docker cp report_profile.json as4pur-app:/app/data/report_profile.json
+docker restart as4pur-app
+```
+
+Back them up with the report database; never commit them.
 
 ## Security policy
 
@@ -450,7 +499,7 @@ Facts about the current version, each checked against the code:
 app/                the application (routes, templates, static files, one package per operation)
 alembic/            database migrations (alembic.ini at the root)
 reference_scripts/  proven CLI scripts; parts are imported by the application at runtime, so keep this folder
-scripts/            create_user.py (creates the first administrator)
+scripts/            create_user.py (creates the first administrator), gen_report_key.py (key for the Monthly Report)
 deploy/             example systemd unit, nginx configuration, deployment notes
 deploy/docker/      nginx configuration and entrypoint for the Docker setup
 Dockerfile, docker-compose.yml, deploy.sh   the Docker setup ("Installation with Docker")
@@ -465,5 +514,5 @@ AS4PUR is released under the [MIT License](LICENSE). The bundled fonts, flag ima
 
 ## Credits
 
-- [Prospal](https://github.com/Prospal) - the User Lookup operation and the Docker Compose setup.
+- [Prospal](https://github.com/Prospal) - the User Lookup operation, the Monthly Report and the Docker Compose setup.
 - Maintained by [Aks2812](https://github.com/Aks2812).

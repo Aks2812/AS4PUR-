@@ -1,7 +1,7 @@
 # AS4PUR runtime requirements - EXACT pins, so every install is the same.
 #
 # The pins are the versions of the environment that produced the test results
-# (Python 3.12, Windows): the 10 direct requirements plus everything they pull in.
+# (Python 3.12, Windows): the 12 direct requirements plus everything they pull in.
 # Three entries exist only on other platforms or Python versions, so the
 # test environment could not contain them; they are the newest versions pip
 # resolved for them when the pins were set (see the end of this file).
@@ -21,6 +21,9 @@ python-multipart==0.0.32
 jinja2==3.1.6
 requests==2.34.2
 openpyxl==3.1.5
+# Reporting: Fernet encryption of its stored token, and the Word report
+cryptography==50.0.2
+docxtpl==0.20.2
 
 # --- pulled in by the above (same versions as the test environment) ---
 annotated-doc==0.0.5
@@ -36,11 +39,13 @@ greenlet==3.5.5
 h11==0.16.0
 httptools==0.8.0
 idna==3.19
+lxml==6.2.1
 mako==1.4.1
 markupsafe==3.0.3
 pycparser==3.0
 pydantic==2.13.5
 pydantic-core==2.46.5
+python-docx==1.2.0
 python-dotenv==1.2.3
 pyyaml==6.0.3
 starlette==1.6.0

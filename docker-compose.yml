@@ -14,6 +14,10 @@ services:
       # Container paths and the single-worker pin win over anything in .env.
       AS4PUR_DATABASE_PATH: /app/data/as4pur.db
       AS4PUR_UPLOAD_TEMP_DIR: /app/data/uploads_tmp
+      AS4PUR_REPORT_DB_PATH: /app/data/reports.db
+      AS4PUR_REPORT_DATA_DIR: /app/data/reports
+      AS4PUR_REPORT_TEMPLATE_PATH: /app/data/report_template.docx
+      AS4PUR_REPORT_PROFILE_PATH: /app/data/report_profile.json
       WEB_CONCURRENCY: "1"
     volumes:
       - as4pur-data:/app/data

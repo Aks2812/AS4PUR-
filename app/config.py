@@ -5,7 +5,8 @@ Nothing tenant-specific or credential-specific lives here (CLAUDE.md
 Section 3) - this only holds *application* configuration: where the
 database lives, session/cookie behavior, upload limits, login rate
 limiting. Tenant names and API tokens are always operator-supplied at the
-point of use, never read from settings/env here.
+point of use, never read from settings/env here. One exception:
+report_key, the encryption key for the Reporting module's stored token.
 """
 from __future__ import annotations
 
@@ -62,6 +63,21 @@ class Settings(BaseSettings):
     # "example.com,example.org". Empty - the default - refuses every invite until
     # an operator sets it (fail closed). See app/admin/routes.py.
     invite_allowed_domains: str = ""
+
+    # Monthly Report (app/operations/reporting). The ONE exception to
+    # "tokens are never stored": a daily job must collect NPA events before Netskope's
+    # 30-day retention drops them, so this module keeps one read-only token, encrypted
+    # with report_key (Fernet). Empty key = the module shows setup steps and stores
+    # nothing. The key IS a secret: keep it in .env (not in git) and back it up.
+    report_key: str = ""
+    report_db_path: str = "./data/reports.db"       # its own SQLite file, not as4pur.db
+    report_data_dir: str = "./data/reports"         # screenshots and generated .docx files
+    report_scheduler: bool = True                   # daily collection thread
+    report_utc_offset_h: int = 7                    # WIB
+    report_upload_max_mb: int = Field(default=5, ge=1, le=20)
+    # Customer material, kept out of git (see app/operations/reporting/profile.py)
+    report_template_path: str = "./data/report_template.docx"
+    report_profile_path: str = "./data/report_profile.json"
 
     @property
     def database_url(self) -> str:
