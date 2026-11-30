@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}Preview {{ v.month_label }} — {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/css/reporting.css">{% endblock %}
+{% macro capture(key, label) %}
+  {% set s = slots[key] if slots[key].asset else (slots[fallback[key]] if key in fallback else slots[key]) %}
+  <div class="capture">
+    <div class="small"><strong>CAPTURE</strong> {{ label }}</div>
+    {% if s.asset %}<img src="{{ base }}/asset/{{ s.asset.id }}" alt="{{ label }}">
+    {% else %}<span class="pill warn">Capture belum diunggah</span>{% endif %}
+  </div>
+{% endmacro %}
+{% block content %}
+<div class="rpt">
+{% include "operations/reporting/_msg.html" %}
+<p class="small"><a href="{{ base }}/{{ month }}">&larr; Back to {{ v.month_label }}</a></p>
+<div class="actions">
+  <form method="post" action="{{ base }}/{{ month }}/options">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="next" value="preview">
+    <input type="hidden" name="exclude_uninstalled" value="{{ '0' if v.hide_uninstalled else '1' }}">
+    <button class="btn ghost" type="submit">{{ 'Include uninstalled devices (1.3, 2.1, 2.2)' if v.hide_uninstalled else 'Leave out uninstalled devices (1.3, 2.1, 2.2)' }}</button>
+  </form>
+  <form method="post" action="{{ base }}/{{ month }}/generate">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn" type="submit">Generate Word (.docx)</button>
+  </form>
+</div>
+
+<div class="card doc">
+  <h1>LAPORAN BULANAN</h1>
+  <p>Layanan Zero Trust Network Access · Netskope Private Access (NPA)<br>
+     Periode: {{ v.period }}{% if profile.customer_name %}<br>Pelanggan: {{ profile.customer_name }}{% endif %}</p>
+  <table class="table">
+    <tr><th>Tanggal Laporan</th><td>{{ v.report_date }}</td></tr>
+    <tr><th>Versi Dokumen</th><td>{{ v.version }}</td></tr>
+    <tr><th>Disusun oleh</th><td>{{ v.prepared_by }}</td></tr>
+    <tr><th>Diperiksa oleh</th><td>{{ v.reviewed_by }}</td></tr>
+  </table>
+
+  <h2>1. Pendahuluan</h2>
+  <h3>1.2 License Coverage</h3>
+  <table class="table">
+    <tr><th>Total lisensi NPA yang dimiliki</th><td>{{ v.lic.total }}</td></tr>
+    <tr><th>Total user terdaftar (provisioned)</th><td>{{ v.lic.users }}</td></tr>
+    <tr><th>User yang menggunakan Netskope Client</th><td>{{ v.lic.in_users }}</td></tr>
+    <tr><th>Perangkat yang menggunakan Netskope Client</th><td>{{ v.lic.devices }}</td></tr>
+    <tr><th>Sisa lisensi tersedia</th><td>{{ v.lic.remaining }}</td></tr>
+    <tr><th>Persentase pemakaian lisensi</th><td>{{ v.lic.pct }} %</td></tr>
+  </table>
+  <p class="small muted">Diambil pada {{ v.lic.captured }}.</p>
+  <p><strong>Rincian Perangkat dan User Netskope Client</strong></p>
+  <table class="table">
+    <tr><th>Status Perangkat</th><th>Jumlah Perangkat</th><th>Jumlah User</th></tr>
+    <tr><td>Terpasang (dihitung)</td><td class="num">{{ v.usage.devices }}</td><td class="num">{{ v.usage.users }}</td></tr>
+    <tr><td>Uninstalled / Removed (tidak dihitung)</td><td class="num">{{ v.usage.gone_devices }}</td><td class="num">{{ v.usage.gone_users }}</td></tr>
+    <tr><th>Total</th><th class="num">{{ v.usage.total_devices }}</th><th class="num">{{ v.usage.total_users }}</th></tr>
+  </table>
+  <p class="small muted">{{ v.usage.note }}</p>
+  <p><strong>Daftar Perangkat Netskope Client</strong></p>
+  <table class="table">
+    <tr><th>No</th><th>User</th><th>Hostname</th><th>OS</th><th>Status Client</th><th>Last Event</th></tr>
+    {% for r in v.usage_rows %}
+    <tr><td>{{ r.no }}</td><td>{{ r.user }}</td><td>{{ r.hostname }}</td><td>{{ r.os }}</td><td>{{ r.status_text }}</td><td>{{ r.event_text }}</td></tr>
+    {% endfor %}
+  </table>
+  <h3>1.3 Utilitas User</h3>
+  <table class="table">
+    <tr><th>Status</th><th>Jumlah</th><th>Persentase</th></tr>
+    <tr><td>Aktif (last event ≤ 14 hari)</td><td>{{ v.util.active }}</td><td>{{ v.util.active_pct }} %</td></tr>
+    <tr><td>Tidak aktif 15–30 hari</td><td>{{ v.util.d15_30 }}</td><td>{{ v.util.d15_30_pct }} %</td></tr>
+    <tr><td>Tidak aktif &gt; 30 hari</td><td>{{ v.util.d30 }}</td><td>{{ v.util.d30_pct }} %</td></tr>
+    <tr><th>Total</th><th>{{ v.util.total }}</th><th>100 %</th></tr>
+  </table>
+  <p><strong>Analisis:</strong> {{ v.util_analysis }}</p>
+
+  <h2>2. Review Inactive User</h2>
+  {% for title, rows, n, key, limit, sm, days in [('2.1 Devices dengan Last Event 15–30 Hari', v.dev15, v.n15, 'cap_dev15', 'Antara ' ~ v.cutoff30 ~ ' dan ' ~ v.cutoff14, v.dev_sum15, 14),
+                                        ('2.2 Devices dengan Last Event > 30 Hari', v.dev30, v.n30, 'cap_dev30', 'Sebelum ' ~ v.cutoff30, v.dev_sum30, 30)] %}
+  <h3>{{ title }}</h3>
+  <p class="small">Tanggal acuan: {{ v.ref_text }} · Batas last event: {{ limit }} · Jumlah perangkat: {{ n }}</p>
+  <table class="table">
+    <tr><th>Status</th><th>Jumlah</th></tr>
+    <tr><td>Active (last event ≤ {{ days }} hari)</td><td class="num">{{ sm.active }}</td></tr>
+    <tr><td>Inactive (last event &gt; {{ days }} hari)</td><td class="num">{{ sm.inactive }}</td></tr>
+    <tr><td>Total</td><td class="num">{{ sm.total }}</td></tr>
+  </table>
+  <table class="table">
+    <tr><th>No</th><th>Username</th><th>Hostname</th><th>OS</th><th>Classification</th><th>Last Event Time</th><th class="muted">Bukti (tidak dicetak)</th></tr>
+    {% for r in rows %}<tr><td>{{ r.no }}</td><td>{{ r.user }}</td><td>{{ r.hostname }}</td><td>{{ r.os }}</td><td>{{ r.classification }}</td><td>{{ r.last_seen_text }}</td><td class="small muted">{% if r.last_event_name %}Last event: {{ r.last_event_name }}. {% endif %}{{ r.evidence }}{% if r.evidence_error %} · {{ r.evidence_error }}{% endif %}</td></tr>{% endfor %}
+  </table>
+  {% endfor %}
+
+  <h2>3. Review Device Classification</h2>
+  <p><strong>Ringkasan policy NPA periode ini</strong></p>
+  <table class="table">
+    <tr><th>Tipe</th><th>Kesesuaian Ketentuan</th><th>Used / Unused (session hits)</th></tr>
+    {% for k, label in [('client', 'Client'), ('clientless', 'Clientless'), ('total', 'Total')] %}
+    <tr><td>{{ label }} ({{ v.summary[k].n }} policy)</td><td>{{ v.summary[k].sesuai }}</td><td>{{ v.summary[k].usage }}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="small muted">Session Hits = jumlah koneksi (sum num_sessions) per policy; Used = minimal 1 session, Unused = 0 session.
+     Rentang data: {{ v.hits_range }}. Periode laporan: {{ v.period }}.{{ v.hits_coverage }}</p>
+  {% macro rules_table(rows) %}
+  <table class="table">
+    <tr><th>No</th><th>Policy Name</th><th>Private App</th><th>Classification</th><th>Action</th><th>Status</th><th>Sesuai?</th><th>Session Hits</th><th>Used / Unused</th></tr>
+    {% for r in rows %}<tr><td>{{ r.no }}</td><td>{{ r.name }}</td><td>{{ r.apps }}</td><td>{{ r.classification }}</td><td>{{ r.action }}</td><td>{{ r.status }}</td>
+      <td>{% if r.sesuai == 'Tidak' %}<span class="pill err">Tidak</span> <span class="small">{{ r.reason }}</span>{% elif r.sesuai == 'Ya' %}<span class="pill ok">Ya</span>{% else %}{{ r.sesuai }}{% endif %}</td>
+      <td class="num">{{ r.sessions }}</td><td>{% if r.usage == 'Unused' %}<span class="pill muted">Unused</span>{% else %}{{ r.usage }}{% endif %}</td></tr>{% endfor %}
+  </table>
+  {% endmacro %}
+  <h3>3.1 RTP NPA policy wajib COD dan BYOD</h3>
+  {{ rules_table(v.rules_strict) }}
+  <h3>3.2 RTP NPA policy lainnya (hanya COD)</h3>
+  <p><strong>a. Akses Client</strong></p>
+  {{ rules_table(v.rules_client) }}
+  <p><strong>b. Akses Clientless</strong> <span class="small muted">(postur perangkat tidak berlaku)</span></p>
+  {{ rules_table(v.rules_clientless) }}
+  <h3>3.3 Konfigurasi Device Classification</h3>
+  {% for label, rows in [('a. BYOD', v.classes_byod), ('b. COD', v.classes_cod)] %}
+  <p><strong>{{ label }}</strong></p>
+  <table class="table">
+    <tr><th>No</th><th>Classification</th><th>OS</th><th>Kriteria / Rule</th><th>Status Changes</th></tr>
+    {% for r in rows %}<tr><td>{{ r.no }}</td><td>{{ r.name }}</td><td>{{ r.os }}</td><td>{{ r.criteria }}</td><td>{{ r.status }}</td></tr>{% endfor %}
+  </table>
+  {% endfor %}
+  <p><strong>Hasil review:</strong> {{ v.class_review }}</p>
+
+  <h2>4. Review Real-Time Protection</h2>
+  <h3>4.1 Aplikasi dengan Port Sensitif</h3>
+  <p><strong>Ringkasan hasil review port</strong></p>
+  <table class="table">
+    <tr><th>Status Policy</th><th>Jumlah</th></tr>
+    <tr><td>Sesuai</td><td class="num">{{ v.port_count.sesuai }}</td></tr>
+    <tr><td>Tidak sesuai</td><td class="num">{{ v.port_count.tidak }}</td></tr>
+    <tr><td>Total</td><td class="num">{{ v.port_count.total }}</td></tr>
+  </table>
+  <p><strong>Hasil:</strong> {{ v.ports_summary }}</p>
+  <table class="table">
+    <tr><th>No</th><th>Private App Name</th><th>Host / IP</th><th>Port</th><th>Protokol</th><th>Warning (1.4)</th><th>Database (1.5)</th></tr>
+    {% for r in v.ports %}<tr{% if r.finding %} class="finding"{% endif %}><td>{{ r.no }}</td><td>{{ r.app }}</td><td class="mono small">{{ r.host }}</td><td>{{ r.ports }}</td><td>{{ r.protocol }}</td><td>{{ r.warning }}</td><td>{{ r.database }}</td></tr>{% endfor %}
+  </table>
+  <h3>4.2 Default Action Policy</h3>
+  <table class="table">
+    <tr><th>Policy Name</th><th>Posisi</th><th>Action</th><th>Status</th><th>Sesuai?</th></tr>
+    <tr><td>{{ v.dp.name }}</td><td>{{ v.dp.position }}</td><td>{{ v.dp.action }}</td><td>{{ v.dp.status }}</td><td>{{ v.dp.sesuai }}</td></tr>
+  </table>
+
+  <h2>5. Changes Record</h2>
+  <table class="table">
+    <tr><th>No</th><th>Tanggal</th><th>Nama Aktivitas</th><th>Changes Description</th><th>Requestor</th></tr>
+    {% for r in v.changes %}<tr><td>{{ r.no }}</td><td>{{ r.date }}</td><td>{{ r.activity }}</td><td class="pre">{{ r.description }}</td><td>{{ r.requestor }}</td></tr>{% endfor %}
+  </table>
+  <p>Total perubahan periode ini: {{ v.changes_total }} aktivitas</p>
+
+  <h2>6. Changes Request</h2>
+  <table class="table">
+    <tr><th>No</th><th>Nama Aktivitas</th><th>Changes Description</th><th>Acuan</th></tr>
+    {% for r in v.recs %}<tr><td>{{ r.no }}</td><td>{{ r.activity }}</td><td class="pre">{{ r.description }}</td><td>{{ r.ref }}</td></tr>{% endfor %}
+  </table>
+
+  <h2>8. Lampiran</h2>
+  {% for key, title in [('cap_overview', '8.1 Dashboard User / Device Overview (Bagian 1.3)'),
+                        ('cap_dev15', '8.2 Daftar Devices Last Event 15–30 Hari (Bagian 2.1)'),
+                        ('cap_dev30', '8.3 Daftar Devices Last Event > 30 Hari (Bagian 2.2)'),
+                        ('cap_rtp_strict', '8.4 Konfigurasi RTP NPA policy 3.1 (Bagian 3.1)'),
+                        ('cap_rtp_other', '8.5 Konfigurasi RTP NPA policy lainnya (Bagian 3.2)'),
+                        ('cap_class', '8.6 Konfigurasi Device Classification (Bagian 3.3)'),
+                        ('cap_default', '8.7 RTP Default Action Policy (Bagian 4.2)')] %}
+  <h3>{{ title }}</h3>
+  {{ capture(key, title) }}
+  {% endfor %}
+  <h3>8.8 Capture Changes Record (Bagian 5)</h3>
+  <table class="table">
+    <tr><th>No</th><th>Nama Aktivitas</th><th>Capture Before</th><th>Capture After</th></tr>
+    {% for r in v.changes %}<tr><td>{{ r.no }}</td><td>{{ r.activity }}</td>
+      <td>{% if r.before_asset %}<img class="thumb" src="{{ base }}/asset/{{ r.before_asset }}" alt="before">{% else %}-{% endif %}</td>
+      <td>{% if r.after_asset %}<img class="thumb" src="{{ base }}/asset/{{ r.after_asset }}" alt="after">{% else %}-{% endif %}</td></tr>{% endfor %}
+  </table>
+</div>
+</div>
+{% endblock %}

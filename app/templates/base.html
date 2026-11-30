@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ app_name }}{% endblock %}</title>
   <link rel="stylesheet" href="/static/css/style.css">
+  {% block extra_head %}{% endblock %}
 </head>
 <body>
   {% if request.state.session %}
@@ -30,6 +31,8 @@
     {% set current_op = {"label": "Device Posture Validation", "icon": "device-laptop", "href": "/operations/device-posture"} %}
   {% elif current_path.startswith("/operations/user-lookup") %}
     {% set current_op = {"label": "User Lookup", "icon": "user", "href": "/operations/user-lookup"} %}
+  {% elif current_path.startswith("/operations/reporting") %}
+    {% set current_op = {"label": "Monthly Report", "icon": "file-text", "href": "/operations/reporting"} %}
   {% elif current_path.startswith("/operations/data-export") %}
     {% set current_op = {"label": "Data Export", "icon": "download", "href": "/operations/data-export"} %}
   {% endif %}

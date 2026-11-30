@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Monthly Report — {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/css/reporting.css">{% endblock %}
+{% block content %}
+<div class="rpt">
+{% include "operations/reporting/_msg.html" %}
+<h1>Monthly Report{% if profile.customer_name %} — {{ profile.customer_name }}{% endif %}</h1>
+
+{% if problem == "missing_key" %}
+<div class="card">
+  <h2 class="flush-top">Setup needed</h2>
+  <p>This module stores one Netskope token encrypted, so it needs an encryption key on the server.</p>
+  <ol class="steps">
+    <li>Generate a key: <code>python scripts/gen_report_key.py</code></li>
+    <li>Add it to the server's <code>.env</code> as <code>AS4PUR_REPORT_KEY=...</code> and keep a copy somewhere safe.
+        Without the key the stored token cannot be read.</li>
+    <li>Restart AS4PUR (Docker: <code>./deploy.sh</code>; systemd: <code>sudo systemctl restart as4pur</code>).</li>
+  </ol>
+</div>
+{% elif problem == "bad_key" %}
+<div class="flash error">AS4PUR_REPORT_KEY is set but is not a valid key. Generate one with <code>python scripts/gen_report_key.py</code>.</div>
+{% endif %}
+
+<div class="card">
+  <h2 class="flush-top">Stored connection</h2>
+  {% if settings.tenant and settings.token_enc %}
+  <dl class="kv">
+    <dt>Tenant</dt><dd class="mono">{{ settings.tenant }}.goskope.com</dd>
+    <dt>Token</dt><dd>saved by {{ settings.set_by }} on {{ fmt(settings.set_at) }} {{ tz }} <span class="muted small">(fingerprint {{ settings.token_fp }})</span></dd>
+    <dt>Last success</dt><dd>{{ fmt(settings.last_ok) }} {{ tz }}</dd>
+    {% if settings.last_error %}<dt>Last error</dt><dd><span class="pill err">{{ settings.last_error }}</span></dd>{% endif %}
+  </dl>
+  {% else %}
+  <p class="muted tight">No tenant or token saved yet. The daily collection and the month collection need one.</p>
+  {% endif %}
+  <div class="actions">
+    {% if is_admin and not problem %}<a class="btn small" href="{{ base }}/settings">Settings</a>{% endif %}
+    {% if settings.token_enc and not problem %}
+    <form method="post" action="{{ base }}/collect-daily">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="btn ghost small" type="submit">Run daily collection now</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2 class="flush-top">Daily NPA collection (last 28 days)</h2>
+  <p class="small muted">Netskope keeps NPA events for 30 days, so each day's hits, sessions, users and device activity are saved here. Missing days are filled in automatically every 15 minutes while they are still inside the 30 days.</p>
+  <div class="daygrid">
+    {% for d in recent|reverse %}
+      <span class="day {{ d.status }}" title="{{ d.day }}: {{ d.status }}{% if d.error %} ({{ d.error }}){% endif %}">{{ d.day[8:] }}</span>
+    {% endfor %}
+  </div>
+  <p class="small muted"><span class="day ok">ok</span> collected <span class="day failed">!</span> failed (retried) <span class="day missing">·</span> not yet collected</p>
+</div>
+
+<div class="card">
+  <h2 class="flush-top">Reports</h2>
+  <form method="post" action="{{ base }}/open" class="input-row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="month" class="sr-only">Month</label>
+    <input id="month" name="month" type="month" value="{{ default_month }}" required>
+    <button class="btn" type="submit">Open month</button>
+  </form>
+  {% if reports %}
+  <table class="table">
+    <thead><tr><th>Month</th><th>Status</th><th>Collected</th><th>By</th></tr></thead>
+    <tbody>
+    {% for r in reports %}
+      <tr>
+        <td><a href="{{ base }}/{{ r.month }}">{{ month_label(r.month) }}</a></td>
+        <td>{% if r.status == 'done' %}<span class="pill ok">ready</span>{% elif r.status == 'running' %}<span class="pill warn">collecting</span>{% elif r.status == 'failed' %}<span class="pill err">failed</span>{% else %}<span class="pill muted">{{ r.status }}</span>{% endif %}</td>
+        <td>{{ fmt(r.collected_at) }}</td>
+        <td>{{ r.collected_by }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No reports yet.</p>{% endif %}
+</div>
+</div>
+{% endblock %}

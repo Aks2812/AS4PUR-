@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% block title %}Report {{ title }} — {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/css/reporting.css">{% endblock %}
+{% block content %}
+<div class="rpt">
+{% include "operations/reporting/_msg.html" %}
+<p class="small"><a href="{{ base }}">&larr; Reporting</a></p>
+<h1>Laporan Bulanan: {{ title }}</h1>
+
+{% if problem %}<div class="flash error">AS4PUR_REPORT_KEY is missing or invalid. See the Reporting page.</div>{% endif %}
+
+<!-- 1. collect -->
+<div class="card" id="collect"{% if rep and rep.status == 'running' %} data-report-status="{{ base }}/{{ month }}/status"{% endif %}>
+  <h2 class="flush-top">1. Collect data from Netskope</h2>
+  {% if rep and rep.status == 'running' %}
+    <div class="flash info" role="status"><strong>Collecting…</strong> <span data-report-progress>{{ rep.progress }}</span>. This page refreshes when it is done.</div>
+  {% elif rep and rep.error %}
+    <div class="flash {% if rep.status == 'done' %}warn{% else %}error{% endif %}">Last collection failed: {{ rep.error }}{% if rep.status == 'done' %} (the data below is from the previous successful run){% endif %}</div>
+  {% endif %}
+  {% if data %}
+  <p class="small">Collected {{ fmt(rep.collected_at) }} {{ tz }} by {{ rep.collected_by }}. Reference date: <strong>{{ data.ref_text }}</strong>
+     ({{ 'start of next month' if data.ref_option == 'A' else 'collection date' }}).</p>
+  <div class="stats">
+    <div><span class="big">{{ view.util.total }}</span><span class="small muted">devices</span></div>
+    <div><span class="big">{{ view.n15 }}</span><span class="small muted">inactive 15–30 days</span></div>
+    <div><span class="big">{{ view.n30 }}</span><span class="small muted">inactive &gt; 30 days</span></div>
+    <div><span class="big">{{ data.rules_strict|length + data.rules_other|length }}</span><span class="small muted">NPA rules</span></div>
+    <div><span class="big">{{ (data.rules_strict + data.rules_other)|selectattr('sesuai', 'equalto', 'Tidak')|list|length }}</span><span class="small muted">rules not compliant</span></div>
+    <div><span class="big">{{ data.port_findings }}</span><span class="small muted">apps with port warnings</span></div>
+    <div><span class="big">{{ data.hits_days_covered }}/{{ data.hits_days_total }}</span><span class="small muted">days of hits data</span></div>
+  </div>
+  {% if data.hits_days_covered < data.hits_days_total %}
+  <div class="flash warn">Hits cover {{ data.hits_days_covered }} of {{ data.hits_days_total }} days. Days older than 30 days that the daily job did not save can no longer be read from Netskope; the report says so in chapter 3.</div>
+  {% endif %}
+  {% endif %}
+
+  {% if configured and not (rep and rep.status == 'running') %}
+  <form method="post" action="{{ base }}/{{ month }}/collect">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <fieldset class="field">
+      <legend>Reference date for inactive devices</legend>
+      <label class="radio"><input type="radio" name="ref_option" value="A" {% if month_done %}checked{% else %}disabled{% endif %}>
+        Start of next month: {{ month_end_text }} {{ tz }} (default)</label>
+      <label class="radio"><input type="radio" name="ref_option" value="B" {% if not month_done %}checked{% endif %}>
+        Collection date (now)</label>
+    </fieldset>
+    <button class="btn" type="submit">{{ 'Collect again' if data else 'Collect data' }}</button>
+    <span class="small muted">Takes about a minute. Captures, changes and edited recommendations are kept.</span>
+  </form>
+  {% elif not configured %}
+  <p class="muted">Save the tenant and token in <a href="{{ base }}/settings">Settings</a> first.</p>
+  {% endif %}
+</div>
+
+{% if data %}
+<div class="card">
+  <form method="post" action="{{ base }}/{{ month }}/options" class="input-row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="radio"><input type="checkbox" name="exclude_uninstalled" value="1" {% if vals.exclude_uninstalled == '1' %}checked{% endif %}>
+      1.3, 2.1 and 2.2: leave out devices whose last event is <strong>Uninstalled</strong>
+      ({{ (data.devices_15_30 + data.devices_30)|selectattr('uninstalled')|list|length }} of {{ data.devices_15_30|length + data.devices_30|length }} inactive devices)</label>
+    <button class="btn ghost small" type="submit">Apply filter</button>
+  </form>
+</div>
+<div class="actions">
+  <a class="btn ghost" href="{{ base }}/{{ month }}/preview">Preview report</a>
+  <a class="btn ghost" href="{{ base }}/{{ month }}/hits.json">Download session hits data (JSON)</a>
+  <form method="post" action="{{ base }}/{{ month }}/generate">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn" type="submit">Generate Word (.docx)</button>
+  </form>
+</div>
+{% if not template_ok %}<p class="small muted">No Word template on the server yet: the preview works, but Generate Word needs <span class="mono">AS4PUR_REPORT_TEMPLATE_PATH</span> (see the README, "Monthly Report").</p>{% endif %}
+{% endif %}
+
+<!-- 2. captures -->
+<div class="card" id="captures">
+  <h2 class="flush-top">2. Screenshots</h2>
+  <p class="small muted">PNG or JPEG, up to {{ upload_mb }} MB. A screenshot is reused in later months until you replace it (marked "from earlier month").</p>
+  <table class="table">
+    <thead><tr><th>Section</th><th>Capture</th><th>Current</th><th></th></tr></thead>
+    <tbody>
+    {% for s in slots %}
+      <tr>
+        <td>{{ s.section }}</td>
+        <td>{{ s.label }}</td>
+        <td>
+          {% if s.asset %}
+            <a href="{{ base }}/asset/{{ s.asset.id }}"><img class="thumb" src="{{ base }}/asset/{{ s.asset.id }}" alt="{{ s.label }}"></a>
+            {% if s.asset.carried %}<span class="pill muted">from {{ s.asset.month }}</span>{% endif %}
+          {% else %}<span class="muted small">none</span>{% endif %}
+        </td>
+        <td>
+          <form method="post" action="{{ base }}/{{ month }}/upload" enctype="multipart/form-data" class="upload">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="slot" value="{{ s.key }}">
+            <input type="file" name="image" accept="image/png,image/jpeg" required aria-label="Image for {{ s.label }}">
+            <button class="btn small" type="submit">{{ 'Replace' if s.asset else 'Upload' }}</button>
+          </form>
+          {% if s.asset and not s.asset.carried %}
+          <form method="post" action="{{ base }}/{{ month }}/upload/remove">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="slot" value="{{ s.key }}">
+            <button class="btn ghost small" type="submit">Remove</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- 3. changes record (manual) -->
+<div class="card" id="changes">
+  <h2 class="flush-top">3. Changes Record (Bagian 5)</h2>
+  <p class="small muted">Add the customer's change requests during the month, with before and after captures.</p>
+  {% if changes %}
+  <table class="table">
+    <thead><tr><th>Tanggal</th><th>Aktivitas</th><th>Deskripsi</th><th>Requestor</th><th>Before</th><th>After</th><th></th></tr></thead>
+    <tbody>
+    {% for c in changes %}
+      <tr>
+        <td>{{ c.day }}</td><td>{{ c.activity }}</td><td class="pre">{{ c.description }}</td><td>{{ c.requestor }}</td>
+        <td>{% if c.before_asset %}<img class="thumb" src="{{ base }}/asset/{{ c.before_asset }}" alt="before">{% else %}-{% endif %}</td>
+        <td>{% if c.after_asset %}<img class="thumb" src="{{ base }}/asset/{{ c.after_asset }}" alt="after">{% else %}-{% endif %}</td>
+        <td>
+          <form method="post" action="{{ base }}/{{ month }}/changes/{{ c.id }}/delete">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="btn ghost small" type="submit">Delete</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <form method="post" action="{{ base }}/{{ month }}/changes" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div class="field"><label for="ch-day">Tanggal</label><input id="ch-day" name="day" type="date" min="{{ month }}-01" max="{{ month }}-31" required></div>
+      <div class="field"><label for="ch-act">Nama aktivitas</label><input id="ch-act" name="activity" type="text" maxlength="200" required placeholder="Penambahan private app"></div>
+      <div class="field"><label for="ch-req">Requestor</label><input id="ch-req" name="requestor" type="text" maxlength="200" placeholder="nama / tiket"></div>
+      <div class="field wide"><label for="ch-desc">Changes description</label><textarea id="ch-desc" name="description" rows="2" maxlength="1000"></textarea></div>
+      <div class="field"><label for="ch-before">Capture before</label><input id="ch-before" name="before" type="file" accept="image/png,image/jpeg"></div>
+      <div class="field"><label for="ch-after">Capture after</label><input id="ch-after" name="after" type="file" accept="image/png,image/jpeg"></div>
+    </div>
+    <button class="btn" type="submit">Add change</button>
+  </form>
+</div>
+
+<!-- 4. recommendations -->
+<div class="card" id="recs">
+  <h2 class="flush-top">4. Changes Request (Bagian 6)</h2>
+  {% if not data %}
+    <p class="muted">Drafted from the data after the first collection.</p>
+  {% else %}
+  <p class="small muted">{% if recs_edited %}Edited by hand. <strong>Reset</strong> to redraft from the latest data.{% else %}Drafted from the data; edit and save to keep your wording. Empty rows are ignored.{% endif %}</p>
+  <form method="post" action="{{ base }}/{{ month }}/recs">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <table class="table recs">
+      <thead><tr><th>Nama aktivitas</th><th>Changes description</th><th>Acuan</th></tr></thead>
+      <tbody>
+      {% for r in recs + [{}, {}] %}
+        <tr>
+          <td><input name="activity" type="text" value="{{ r.activity or '' }}" maxlength="200" aria-label="Aktivitas"></td>
+          <td><textarea name="description" rows="2" maxlength="1500" aria-label="Description">{{ r.description or '' }}</textarea></td>
+          <td><input name="ref" type="text" value="{{ r.ref or '' }}" maxlength="60" aria-label="Acuan"></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <button class="btn" type="submit">Save recommendations</button>
+  </form>
+  {% if recs_edited %}
+  <form method="post" action="{{ base }}/{{ month }}/recs/reset">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn ghost small" type="submit">Reset to draft</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+<script src="/static/js/report-poll.js"></script>
+</div>
+{% endblock %}
